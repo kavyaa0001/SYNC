@@ -1,0 +1,1 @@
+"""SYNC FastAPI backend package."""

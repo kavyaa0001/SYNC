@@ -1,0 +1,16 @@
+# SYNC: Real-Time Two-Way Sign Language Interpretation & Assistive Communication Platform
+# Python 3.10+ dependencies (NumPy pinned <2.0 for MediaPipe 0.10.9 / OpenCV compatibility)
+
+numpy>=1.26.0,<2.0.0
+torch>=2.2.0,<2.6.0
+mediapipe>=0.10.18,<0.10.30
+opencv-python>=4.9.0,<4.12.0
+scikit-learn>=1.4.0
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+websockets>=12.0
+pydantic>=2.6.0
+python-multipart>=0.0.9
+pyttsx3>=2.90
+pytest>=8.0.0
+httpx>=0.27.0
