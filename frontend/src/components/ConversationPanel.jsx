@@ -9,6 +9,8 @@ import {
   Trash2,
   Volume2,
 } from "lucide-react";
+import { matchLocalPrompts } from "../constants/vocabulary";
+import { apiUrl } from "../utils/api";
 import { createSpeechRecognizer, isBrowserSTTSupported } from "../utils/speech";
 
 export default function ConversationPanel({
@@ -52,7 +54,7 @@ export default function ConversationPanel({
       return;
     }
     try {
-      const res = await fetch("/api/speech-prompts", {
+      const res = await fetch(apiUrl("/api/speech-prompts"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
@@ -60,15 +62,22 @@ export default function ConversationPanel({
       if (res.ok) {
         const data = await res.json();
         setPrompts(data.prompts || []);
+        return;
       }
     } catch {
-      // Fallback local keyword match from vocabulary prop
-      const lower = text.toLowerCase();
-      const matched = (vocabulary || [])
-        .filter((item) => lower.includes(item.gloss.toLowerCase()))
-        .slice(0, 4);
-      setPrompts(matched);
+      // Fallback to local prompt matching
     }
+    const local = matchLocalPrompts(text);
+    if (local.length > 0) {
+      setPrompts(local);
+      return;
+    }
+    const lower = text.toLowerCase();
+    setPrompts(
+      (vocabulary || [])
+        .filter((item) => lower.includes(item.gloss.toLowerCase()))
+        .slice(0, 4)
+    );
   };
 
   const handleToggleMic = () => {

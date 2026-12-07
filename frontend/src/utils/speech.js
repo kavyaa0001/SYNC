@@ -1,5 +1,7 @@
 // Browser-native Web Speech API helpers (TTS & STT) + offline pyttsx3 server bridge
 
+import { apiUrl } from "./api";
+
 export function isBrowserTTSSupported() {
   return typeof window !== "undefined" && "speechSynthesis" in window;
 }
@@ -17,7 +19,7 @@ export async function speakText({ text, engine = "browser", muted = false }) {
 
   if (engine === "pyttsx3") {
     try {
-      const res = await fetch("/api/tts", {
+      const res = await fetch(apiUrl("/api/tts"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: cleaned }),

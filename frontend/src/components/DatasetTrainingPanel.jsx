@@ -11,6 +11,7 @@ import {
   Video,
 } from "lucide-react";
 import { drawHolisticSkeleton } from "../constants/landmarks";
+import { apiUrl } from "../utils/api";
 
 export default function DatasetTrainingPanel({
   mediaStream,
@@ -43,7 +44,7 @@ export default function DatasetTrainingPanel({
 
   const fetchStats = async () => {
     try {
-      const res = await fetch("/api/dataset/stats");
+      const res = await fetch(apiUrl("/api/dataset/stats"));
       if (res.ok) {
         setStats(await res.json());
       }
@@ -54,7 +55,7 @@ export default function DatasetTrainingPanel({
 
   const fetchTrainStatus = async () => {
     try {
-      const res = await fetch("/api/train/status");
+      const res = await fetch(apiUrl("/api/train/status"));
       if (res.ok) {
         const data = await res.json();
         setTrainStatus(data);
@@ -130,13 +131,13 @@ export default function DatasetTrainingPanel({
   };
 
   const handleClearLabel = async (label) => {
-    await fetch(`/api/dataset/${encodeURIComponent(label)}`, { method: "DELETE" });
+    await fetch(apiUrl(`/api/dataset/${encodeURIComponent(label)}`), { method: "DELETE" });
     fetchStats();
   };
 
   const handleTrainModel = async () => {
     try {
-      const res = await fetch("/api/train", {
+      const res = await fetch(apiUrl("/api/train"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

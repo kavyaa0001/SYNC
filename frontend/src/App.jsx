@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Database, HandMetal, Layers, Shield } from "lucide-react";
+import { Database, HandMetal, Layers, Server, Shield } from "lucide-react";
 import ConversationPanel from "./components/ConversationPanel";
 import DatasetTrainingPanel from "./components/DatasetTrainingPanel";
 import SignCameraPanel from "./components/SignCameraPanel";
 import TelemetryBar from "./components/TelemetryBar";
+import { STARTER_VOCAB_ITEMS } from "./constants/vocabulary";
+import { apiUrl, getBackendBaseUrl, setBackendBaseUrl, wsUrl } from "./utils/api";
 import { speakText } from "./utils/speech";
 
 function formatNow() {
@@ -16,12 +18,16 @@ function formatNow() {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("interpreter"); // 'interpreter' | 'training'
+  const [backendUrl, setBackendUrl] = useState(() => getBackendBaseUrl());
+  const [backendDraft, setBackendDraft] = useState(() => getBackendBaseUrl());
+  const [showBackendPanel, setShowBackendPanel] = useState(false);
+
   const [health, setHealth] = useState({
     is_starter_weights: true,
     labels: [],
     labels_count: 20,
   });
-  const [vocabulary, setVocabulary] = useState([]);
+  const [vocabulary, setVocabulary] = useState(STARTER_VOCAB_ITEMS);
 
   // Webcam & WebSocket state
   const [mediaStream, setMediaStream] = useState(null);
@@ -42,7 +48,7 @@ export default function App() {
     emitted_gloss: null,
     raw_top_gloss: null,
     vote_count: 0,
-    voting_window: 7,
+    voting_window: 5,
     landmarks: null,
     top_k: [],
   });
@@ -81,20 +87,28 @@ export default function App() {
   const loadMetadata = useCallback(async () => {
     try {
       const [hRes, vRes] = await Promise.all([
-        fetch("/api/health"),
-        fetch("/api/vocabulary"),
+        fetch(apiUrl("/api/health")),
+        fetch(apiUrl("/api/vocabulary")),
       ]);
       if (hRes.ok) {
-        setHealth(await hRes.json());
+        const hType = hRes.headers.get("content-type") || "";
+        if (hType.includes("application/json")) {
+          setHealth(await hRes.json());
+        }
       }
       if (vRes.ok) {
-        const vData = await vRes.json();
-        setVocabulary(vData.vocabulary || []);
+        const vType = vRes.headers.get("content-type") || "";
+        if (vType.includes("application/json")) {
+          const vData = await vRes.json();
+          if (Array.isArray(vData.vocabulary) && vData.vocabulary.length > 0) {
+            setVocabulary(vData.vocabulary);
+          }
+        }
       }
     } catch {
-      // ignore initial offline poll
+      // Fallback to built-in STARTER_VOCAB_ITEMS when running standalone
     }
-  }, []);
+  }, [backendUrl]);
 
   useEffect(() => {
     loadMetadata();
@@ -102,13 +116,12 @@ export default function App() {
 
   // WebSocket lifecycle
   useEffect(() => {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/ws/sign`;
+    const targetWsUrl = wsUrl("/ws/sign");
     let reconnectTimer = null;
     let closedByEffect = false;
 
     const connect = () => {
-      const ws = new WebSocket(wsUrl);
+      const ws = new WebSocket(targetWsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -183,7 +196,7 @@ export default function App() {
         setWsConnected(false);
         inFlightRef.current = false;
         if (!closedByEffect) {
-          reconnectTimer = setTimeout(connect, 1500);
+          reconnectTimer = setTimeout(connect, 2500);
         }
       };
 
@@ -198,7 +211,7 @@ export default function App() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
     };
-  }, []);
+  }, [backendUrl]);
 
   // Sync TTS configuration changes to backend WebSocket
   useEffect(() => {
@@ -424,37 +437,96 @@ export default function App() {
             </div>
           </div>
 
-          {/* Mode Tabs */}
-          <nav
-            aria-label="Workspace Modes"
-            className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 p-1"
-          >
+          {/* Mode Tabs & Backend URL Config */}
+          <div className="flex flex-wrap items-center gap-2">
+            <nav
+              aria-label="Workspace Modes"
+              className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 p-1"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab("interpreter")}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+                  activeTab === "interpreter"
+                    ? "bg-cyan-500 text-slate-950 shadow"
+                    : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                }`}
+              >
+                <Layers className="h-4 w-4" />
+                <span>Live Interpreter</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("training")}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
+                  activeTab === "training"
+                    ? "bg-indigo-500 text-white shadow"
+                    : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                }`}
+              >
+                <Database className="h-4 w-4" />
+                <span>Dataset &amp; Training Mode</span>
+              </button>
+            </nav>
+
             <button
               type="button"
-              onClick={() => setActiveTab("interpreter")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === "interpreter"
-                  ? "bg-cyan-500 text-slate-950 shadow"
-                  : "text-slate-300 hover:bg-slate-900 hover:text-white"
+              onClick={() => setShowBackendPanel((v) => !v)}
+              title="Configure Python ML Backend Server URL"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                wsConnected
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
               }`}
             >
-              <Layers className="h-4 w-4" />
-              <span>Live Interpreter</span>
+              <Server className="h-4 w-4" />
+              <span>{wsConnected ? "ML Engine Online" : "Connect ML Backend"}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("training")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === "training"
-                  ? "bg-indigo-500 text-white shadow"
-                  : "text-slate-300 hover:bg-slate-900 hover:text-white"
-              }`}
-            >
-              <Database className="h-4 w-4" />
-              <span>Dataset &amp; Training Mode</span>
-            </button>
-          </nav>
+          </div>
         </header>
+
+        {/* Optional Remote ML Backend URL Panel (useful when frontend is deployed on Vercel) */}
+        {showBackendPanel && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setBackendBaseUrl(backendDraft);
+              setBackendUrl(getBackendBaseUrl());
+              setShowBackendPanel(false);
+            }}
+            className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs"
+          >
+            <label htmlFor="backend-url-input" className="font-semibold text-slate-300">
+              Python ML Backend URL:
+            </label>
+            <input
+              id="backend-url-input"
+              type="url"
+              value={backendDraft}
+              onChange={(e) => setBackendDraft(e.target.value)}
+              placeholder="Leave empty for local, or paste e.g. https://your-backend.trycloudflare.com"
+              className="min-w-[260px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-cyan-500 px-3.5 py-2 font-bold text-slate-950 hover:bg-cyan-400"
+            >
+              Save &amp; Connect
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBackendDraft("");
+                setBackendBaseUrl("");
+                setBackendUrl("");
+                setShowBackendPanel(false);
+              }}
+              className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              Reset Local
+            </button>
+          </form>
+        )}
 
         {/* Live Performance Telemetry Bar */}
         <TelemetryBar
